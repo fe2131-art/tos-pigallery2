@@ -1,0 +1,225 @@
+version: "3.8"
+
+services:
+  __APP_ID__:
+    # Official PiGallery2 image
+    # (bpatrik/pigallery2 on
+    # Docker Hub, the upstream
+    # author's own image),
+    # version-pinned to the
+    # 3.8.0-alpine tag for
+    # amd64 and arm64 (verified
+    # from the Docker Hub API),
+    # not latest. The image is
+    # bundled unmodified.
+    # PiGallery2 is MIT
+    # licensed, bundled
+    # dependencies under their
+    # own licences, and the
+    # PiGallery2 name is a
+    # trademark of its owner
+    # (see the .lang, disclosed
+    # in all 26 languages). It
+    # is a directory-first
+    # photo and video gallery
+    # in one container on this
+    # one port, with its own
+    # embedded SQLite database;
+    # no external database is
+    # needed.
+    image: bpatrik/pigallery2:3.8.0-alpine
+    container_name: __APP_ID__
+    restart: unless-stopped
+    # All state lives in the
+    # TOS app data folder:
+    # data/config (config.json
+    # and initial-password.txt),
+    # data/db (SQLite database
+    # with users, sharing links
+    # and the media index),
+    # data/images (your photos
+    # and videos, mounted
+    # read-only in the
+    # container exactly as the
+    # upstream compose example
+    # recommends, so the app
+    # never modifies your
+    # originals; copy media
+    # into that folder with the
+    # NAS file manager) and
+    # data/tmp (thumbnails and
+    # converted previews).
+    # Privacy: photos carry
+    # metadata such as GPS
+    # location and faces, and
+    # config.json can hold
+    # encrypted passwords,
+    # session secrets and any
+    # OIDC or SMTP credentials
+    # you configure; anyone
+    # who can read the app data
+    # folder can read all of
+    # it, so keep it private
+    # and back it up. Deleting
+    # the app data folder
+    # deletes the gallery,
+    # its users and the media
+    # you copied into it
+    # (disclosed in all 26
+    # languages).
+    volumes:
+      - /Volume1/DockerAppData/__APP_ID__/data/config:/app/data/config
+      - /Volume1/DockerAppData/__APP_ID__/data/db:/app/data/db
+      - /Volume1/DockerAppData/__APP_ID__/data/images:/app/data/images:ro
+      - /Volume1/DockerAppData/__APP_ID__/data/tmp:/app/data/tmp
+    # HTTP port only (80 inside
+    # the container, the app's
+    # own port) at <NAS>:18550.
+    # Login is required (see
+    # below), but the HTTP is
+    # unencrypted and upstream
+    # warns the app itself does
+    # no rate limiting, so
+    # password guessing is not
+    # slowed down. Trusted LAN
+    # only, never expose it to
+    # the internet (see the
+    # .lang, disclosed in all
+    # 26 languages). This is
+    # the only published port.
+    ports:
+      - "18550:80"
+    # Production mode, the
+    # timezone and a loopback
+    # proxy bypass. No real
+    # credential is packaged;
+    # the initial admin
+    # password is generated on
+    # first start (see below).
+    environment:
+      - NODE_ENV=production
+      - TZ=${TZ:-Asia/Shanghai}
+      - no_proxy=127.0.0.1,localhost
+    # user: "0:0" is DELIBERATE
+    # and matches the upstream
+    # image, which sets no
+    # non-root user and listens
+    # on the privileged port
+    # 80; the start wrapper
+    # also seeds config.json
+    # and initial-password.txt
+    # in the TOS data folder.
+    # The app therefore runs
+    # as root in the container,
+    # as upstream ships it. No
+    # privileged mode, host
+    # networking or device
+    # access is needed. This
+    # root reason is disclosed
+    # in the .lang in all 26
+    # languages and in the
+    # submission Remarks.
+    user: "0:0"
+    # No fixed default
+    # credential protects this
+    # app. Upstream normally
+    # creates admin/admin on
+    # first start; instead, on
+    # first start the wrapper
+    # generates a random
+    # 32-hex-character password
+    # from /dev/urandom into
+    # data/config/
+    # initial-password.txt
+    # (mode 600) and seeds
+    # config.json with that
+    # password as the enforced
+    # admin user (role Admin),
+    # so admin/admin never
+    # works (verified live).
+    # The app encrypts the
+    # password in config.json
+    # and removes the plain
+    # text. Log in as admin
+    # with the generated
+    # password, then change it
+    # in the settings;
+    # initial-password.txt is
+    # only the initial value
+    # and does not track later
+    # changes. Deleting the
+    # whole app data folder
+    # resets the gallery and
+    # generates a new initial
+    # password. Third-party
+    # API disclosure: by
+    # default the browser
+    # fetches OpenStreetMap
+    # map tiles when you view
+    # the map (tile coordinates
+    # reveal the approximate
+    # photo location to
+    # OpenStreetMap), and an
+    # admin browsing the
+    # extension repository
+    # fetches the extension
+    # list and any installed
+    # extension from GitHub
+    # (raw.githubusercontent
+    # .com). Mapbox or custom
+    # tile layers, an OIDC
+    # identity provider (e.g.
+    # Authentik or Authelia)
+    # and an SMTP mail server
+    # are contacted only if
+    # you configure them.
+    # Sharing links you create
+    # let link holders view
+    # the shared media. No
+    # analytics or telemetry
+    # by default. This is
+    # disclosed in the .lang
+    # in all 26 languages.
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        set -e
+        mkdir -p /app/data/config /app/data/db /app/data/tmp
+        if [ ! -f /app/data/config/config.json ]; then
+          if [ ! -s /app/data/config/initial-password.txt ]; then
+            pw=$(head -c 16 /dev/urandom | od -An -tx1 | tr -d ' \n')
+            printf '%s' "$pw" > /app/data/config/initial-password.txt
+            chmod 600 /app/data/config/initial-password.txt
+          fi
+          pw=$(cat /app/data/config/initial-password.txt)
+          printf '{"Users":{"authenticationRequired":true,"enforcedUsers":[{"name":"admin","role":4,"password":"%s"}]}}\n' "$pw" > /app/data/config/config.json
+          chmod 600 /app/data/config/config.json
+        fi
+        if [ -f /app/data/config/initial-password.txt ]; then chmod 600 /app/data/config/initial-password.txt; fi
+        chmod 600 /app/data/config/config.json
+        exec node --expose-gc ./src/backend/index --config-path=/app/data/config/config.json
+    # Healthcheck probes the
+    # upstream /heartbeat
+    # endpoint (the same path
+    # as the upstream image
+    # HEALTHCHECK) with the
+    # bundled Node.js fetch,
+    # which ignores proxy
+    # environment variables.
+    # It needs no login and
+    # fails when nothing
+    # listens (exit 0 up /
+    # exit 1 wrong port,
+    # verified live).
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:80/heartbeat').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+
+x-app-meta:
+  web:
+    port: 18550
+    protocol: http
