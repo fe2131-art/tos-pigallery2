@@ -72,7 +72,7 @@ services:
       - /Volume1/DockerAppData/__APP_ID__/data/db:/app/data/db
       - /Volume1/DockerAppData/__APP_ID__/data/images:/app/data/images:ro
       - /Volume1/DockerAppData/__APP_ID__/data/tmp:/app/data/tmp
-    # HTTP port only (80 inside
+    # HTTP port only (8080 inside
     # the container, the app's
     # own port) at <NAS>:18550.
     # Login is required (see
@@ -88,7 +88,7 @@ services:
     # 26 languages). This is
     # the only published port.
     ports:
-      - "18550:80"
+      - "18550:8080"
     # Production mode, the
     # timezone and a loopback
     # proxy bypass. No real
@@ -100,26 +100,19 @@ services:
       - NODE_ENV=production
       - TZ=${TZ:-Asia/Shanghai}
       - no_proxy=127.0.0.1,localhost
-    # user: "0:0" is DELIBERATE
-    # and matches the upstream
-    # image, which sets no
-    # non-root user and listens
-    # on the privileged port
-    # 80; the start wrapper
-    # also seeds config.json
-    # and initial-password.txt
-    # in the TOS data folder.
-    # The app therefore runs
-    # as root in the container,
-    # as upstream ships it. No
-    # privileged mode, host
-    # networking or device
-    # access is needed. This
-    # root reason is disclosed
-    # in the .lang in all 26
-    # languages and in the
-    # submission Remarks.
-    user: "0:0"
+    # user: "1000:1000": the upstream
+    # image sets no non-root user and
+    # previously listened on the
+    # privileged port 80; the server
+    # now listens on the unprivileged
+    # port 8080 (Server.port in the
+    # seeded config.json) and the
+    # wrapper seeds config.json and
+    # initial-password.txt in the TOS
+    # data folder as uid 1000. No
+    # privileged mode, host networking
+    # or device access is needed.
+    user: "1000:1000"
     # No fixed default
     # credential protects this
     # app. Upstream normally
@@ -189,11 +182,11 @@ services:
         if [ ! -f /app/data/config/config.json ]; then
           if [ ! -s /app/data/config/initial-password.txt ]; then
             pw=$(head -c 16 /dev/urandom | od -An -tx1 | tr -d ' \n')
-            printf '%s' "$pw" > /app/data/config/initial-password.txt
+            printf '%s' "$$pw" > /app/data/config/initial-password.txt
             chmod 600 /app/data/config/initial-password.txt
           fi
           pw=$(cat /app/data/config/initial-password.txt)
-          printf '{"Users":{"authenticationRequired":true,"enforcedUsers":[{"name":"admin","role":4,"password":"%s"}]}}\n' "$pw" > /app/data/config/config.json
+          printf '{"Server":{"port":8080},"Users":{"authenticationRequired":true,"enforcedUsers":[{"name":"admin","role":4,"password":"%s"}]}}\n' "$$pw" > /app/data/config/config.json
           chmod 600 /app/data/config/config.json
         fi
         if [ -f /app/data/config/initial-password.txt ]; then chmod 600 /app/data/config/initial-password.txt; fi
@@ -213,7 +206,7 @@ services:
     # exit 1 wrong port,
     # verified live).
     healthcheck:
-      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:80/heartbeat').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8080/heartbeat').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
       interval: 30s
       timeout: 10s
       retries: 3
